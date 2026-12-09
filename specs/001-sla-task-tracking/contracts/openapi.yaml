@@ -1,0 +1,283 @@
+openapi: 3.1.0
+info:
+  title: SLA Task Tracking API
+  version: 1.0.0
+  description: Task management, SLA status, and dashboard summary.
+servers:
+  - url: /api
+paths:
+  /tasks:
+    get:
+      operationId: listTasks
+      summary: List tasks
+      responses:
+        "200":
+          description: Tasks ordered newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Task"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createTask
+      summary: Create a pending task and calculate its SLA deadline.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTaskRequest"
+      responses:
+        "201":
+          description: Task created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /tasks/{task_id}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      operationId: getTask
+      summary: Get one task.
+      responses:
+        "200":
+          description: Task found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      operationId: updateTask
+      summary: Update task details or priority.
+      description: A priority change recalculates due_at from created_at.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTaskRequest"
+      responses:
+        "200":
+          description: Task updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /tasks/{task_id}/complete:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      operationId: completeTask
+      summary: Mark a task completed.
+      description: Idempotent; an already completed task is returned unchanged.
+      responses:
+        "200":
+          description: Completed task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      summary: Get task and SLA dashboard counts.
+      responses:
+        "200":
+          description: Summary counts evaluated at one instant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  parameters:
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  schemas:
+    Priority:
+      type: string
+      enum: [High, Medium, Low]
+    TaskStatus:
+      type: string
+      enum: [pending, completed]
+    CreateTaskRequest:
+      type: object
+      additionalProperties: false
+      required: [title, priority]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          description: Non-empty after trimming whitespace.
+        description:
+          type: [string, "null"]
+        priority:
+          $ref: "#/components/schemas/Priority"
+    UpdateTaskRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+        description:
+          type: [string, "null"]
+        priority:
+          $ref: "#/components/schemas/Priority"
+    Task:
+      type: object
+      required:
+        - id
+        - title
+        - description
+        - priority
+        - status
+        - created_at
+        - due_at
+        - updated_at
+        - completed_at
+        - is_overdue
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        description:
+          type: [string, "null"]
+        priority:
+          $ref: "#/components/schemas/Priority"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        created_at:
+          type: string
+          format: date-time
+        due_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: [string, "null"]
+          format: date-time
+        is_overdue:
+          type: boolean
+          description: Derived at response time; true only when pending and now is later than due_at.
+    PriorityCounts:
+      type: object
+      required: [high, medium, low]
+      properties:
+        high:
+          type: integer
+          minimum: 0
+        medium:
+          type: integer
+          minimum: 0
+        low:
+          type: integer
+          minimum: 0
+    DashboardSummary:
+      type: object
+      required:
+        - as_of
+        - total_tasks
+        - pending_tasks
+        - completed_tasks
+        - overdue_tasks
+        - by_priority
+      properties:
+        as_of:
+          type: string
+          format: date-time
+        total_tasks:
+          type: integer
+          minimum: 0
+        pending_tasks:
+          type: integer
+          minimum: 0
+        completed_tasks:
+          type: integer
+          minimum: 0
+        overdue_tasks:
+          type: integer
+          minimum: 0
+        by_priority:
+          $ref: "#/components/schemas/PriorityCounts"
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        fields:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+  responses:
+    ValidationError:
+      description: Request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Task ID does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: Unexpected failure; response does not expose internal details.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
